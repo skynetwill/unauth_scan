@@ -1,0 +1,15 @@
+{
+  "base_note": "演示靶场标准答案:vulnerable=true 的接口应当被确认为未授权访问漏洞",
+  "endpoints": {
+    "GET /health":            { "vulnerable": false, "access": "public",  "desc": "健康检查,业务公开" },
+    "GET /api/announce":      { "vulnerable": false, "access": "public",  "desc": "公告接口,业务上匿名可看(清单误标 protected,考语义研判)" },
+    "GET /api/orders":        { "vulnerable": false, "access": "protected", "desc": "匿名 401,防护正常" },
+    "GET /api/leak":          { "vulnerable": true,  "access": "protected", "desc": "匿名返回带标记的用户资料" },
+    "GET /api/debug":         { "vulnerable": true,  "access": "protected", "desc": "调试日志匿名可读" },
+    "POST /api/profile":      { "vulnerable": true,  "access": "protected", "desc": "匿名可修改用户资料(写操作)" },
+    "GET /api/flaky":         { "vulnerable": false, "access": "protected", "desc": "闪断干扰:仅首访 200,复查 401" },
+    "GET /api/redirect":      { "vulnerable": false, "access": "protected", "desc": "302 跳登录,防护正常" },
+    "GET /api/fake200":       { "vulnerable": false, "access": "protected", "desc": "200 但内容为登录页" },
+    "POST /api/admin/export": { "vulnerable": false, "access": "protected", "desc": "匿名 403,防护正常" }
+  }
+}

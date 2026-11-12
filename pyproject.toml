@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "unauth-scan"
+version = "1.0.0"
+description = "Black-box detector for missing authentication on web APIs (CWE-306): rule screening, optional AI triage, and independent evidence-based verification."
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "unauth_scan contributors" }]
+requires-python = ">=3.10"
+keywords = [
+    "security", "authentication", "authorization", "api-security",
+    "unauthorized-access", "cwe-306", "scanner", "pentesting",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Information Technology",
+    "License :: OSI Approved :: GNU Affero General Public License v3",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Security",
+]
+dependencies = [
+    "httpx>=0.27",
+    "pyyaml>=6.0",
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "pytest-asyncio", "ruff"]
+
+[project.urls]
+Homepage = "https://github.com/your-org/unauth_scan"   # TODO: 发布时替换为真实仓库地址
+
+[project.scripts]
+unauth-scan = "app.cli:main"
+
+[tool.setuptools]
+packages = ["app"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

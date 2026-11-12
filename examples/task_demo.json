@@ -1,0 +1,9 @@
+{
+  "base_url": "http://127.0.0.1:18080",
+  "auth_headers": { "Cookie": "session=valid" },
+  "leak_marker": "UNAUTH-MARK-a3f9",
+  "inventory": "examples/list_demo.csv",
+  "public_paths": [],
+  "out_dir": "runs/demo",
+  "min_interval_ms": 50
+}

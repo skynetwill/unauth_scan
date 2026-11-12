@@ -1,0 +1,27 @@
+# 服务器版编排:扫描服务(对外) + 演示靶场(仅内网,供冒烟/演示)
+services:
+  unauth-scan:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      SERVICE_TOKEN: ${SERVICE_TOKEN:?请在 deploy/.env 设置 SERVICE_TOKEN}
+      MAX_CONCURRENT: ${MAX_CONCURRENT:-1}
+      RUNS_DIR: /data/runs
+    volumes:
+      - unauth_data:/data
+    restart: unless-stopped
+    depends_on:
+      - demo-target
+
+  demo-target:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.demo
+    # 不映射宿主端口:仅 compose 内网可访问
+    restart: unless-stopped
+
+volumes:
+  unauth_data:

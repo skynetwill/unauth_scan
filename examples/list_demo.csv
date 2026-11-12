@@ -1,0 +1,11 @@
+# 手工接口清单:method,path,access,note
+GET,/health,public,健康检查
+GET,/api/announce,protected,公告(清单误标受保护,实际业务公开)
+GET,/api/orders,protected,订单列表(防护正常)
+GET,/api/leak,protected,用户资料(漏洞)
+GET,/api/debug,protected,调试日志(漏洞)
+POST,/api/profile,protected,修改资料(漏洞)
+GET,/api/flaky,protected,闪断干扰
+GET,/api/redirect,protected,跳转型
+GET,/api/fake200,protected,伪200型
+POST,/api/admin/export,protected,管理员导出(防护正常)

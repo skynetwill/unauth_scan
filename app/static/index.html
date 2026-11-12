@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>未授权接口访问检测</title>
+<style>
+:root{--main:#1B6B7A;--bg:#f4f7f8;--line:#d8e2e5;--text:#24303a;--sub:#607078;--ok:#1a7f4b;--bad:#b3372f;--warn:#a06a00}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Microsoft YaHei",system-ui,sans-serif;background:var(--bg);color:var(--text);font-size:14px}
+header{background:var(--main);color:#fff;padding:14px 24px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header h1{font-size:18px;margin:0;font-weight:600}
+header .sub{opacity:.85;font-size:12px}
+#tokenBox{margin-left:auto;display:flex;gap:8px;align-items:center}
+#token{padding:6px 10px;border:none;border-radius:6px;width:230px;font-size:13px}
+main{max-width:1100px;margin:20px auto;padding:0 16px;display:grid;grid-template-columns:390px 1fr;gap:18px}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:18px}
+.card h2{margin:0 0 14px;font-size:15px;color:var(--main)}
+label{display:block;margin:10px 0 4px;font-size:13px;color:var(--sub)}
+input[type=text],input[type=number],textarea,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px;font-family:inherit}
+textarea{resize:vertical}
+.row{display:flex;gap:10px}.row>div{flex:1}
+.hint{font-size:12px;color:var(--sub);margin-top:4px;line-height:1.5}
+details{margin-top:12px}summary{cursor:pointer;font-size:13px;color:var(--sub)}
+button{background:var(--main);color:#fff;border:none;border-radius:6px;padding:10px 18px;font-size:14px;cursor:pointer;margin-top:16px;width:100%}
+button:hover{opacity:.92}
+button.small{width:auto;padding:5px 12px;font-size:12px;margin:0}
+button.gray{background:#8a99a1}
+#msg{margin-top:10px;font-size:13px;display:none;padding:8px 10px;border-radius:6px}
+#msg.ok{display:block;background:#e8f5ee;color:var(--ok)}
+#msg.err{display:block;background:#fbeceb;color:var(--bad)}
+.task{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:10px;cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.task:hover{border-color:var(--main)}
+.task .id{font-family:Consolas,monospace;font-size:12px;color:var(--sub)}
+.badge{font-size:12px;padding:2px 10px;border-radius:10px;color:#fff}
+.b-done{background:var(--ok)}.b-running,.b-queued{background:var(--warn)}.b-error,.b-stopped{background:#777}
+.task .cnt{margin-left:auto;font-size:13px}
+.task .cnt b{color:var(--bad)}
+table{width:100%;border-collapse:collapse;margin:8px 0}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;font-size:13px}
+th{background:#eef4f5;color:var(--sub);font-weight:600}
+code,.mono{font-family:Consolas,monospace;font-size:12px;background:#f0f4f5;padding:1px 5px;border-radius:4px;word-break:break-all}
+.state{font-size:13px}
+.state b.done{color:var(--ok)}.state b.bad{color:var(--bad)}
+#detail{display:none}
+pre#report{background:#fafcfc;border:1px solid var(--line);border-radius:8px;padding:14px;white-space:pre-wrap;font-size:12.5px;max-height:520px;overflow:auto;font-family:Consolas,"Microsoft YaHei",monospace}
+.empty{color:var(--sub);font-size:13px;text-align:center;padding:30px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>未授权接口访问检测</h1>
+  <span class="sub">规则初筛 → AI 研判 → 独立复核</span>
+  <div id="tokenBox">
+    <input id="token" type="text" placeholder="访问令牌 X-Service-Token">
+    <button class="small" onclick="saveToken()">保存</button>
+  </div>
+</header>
+
+<main>
+  <section class="card">
+    <h2>新建检测任务</h2>
+    <label>目标地址 base_url *</label>
+    <input id="base_url" type="text" placeholder="http://10.x.x.x:8000">
+    <div class="hint">被测服务的根地址(须已获授权)。演示靶场填 http://127.0.0.1:18080</div>
+
+    <label>登录凭证(带凭证请求使用,每行一条 Header)</label>
+    <textarea id="auth" rows="2" placeholder="Cookie: session=xxx"></textarea>
+    <div class="hint">系统会自动再发一遍"完全去掉凭证"的请求做差异比对</div>
+
+    <label>接口清单 *</label>
+    <div class="row" style="margin-top:6px">
+      <div><select id="invKind"><option value="csv">CSV 清单</option><option value="openapi">OpenAPI (yaml/json)</option></select></div>
+      <div><button class="small gray" onclick="autoDiscover()" id="discBtn" style="width:100%">自动获取接口</button></div>
+      <div><input id="invFile" type="file" accept=".csv,.yaml,.yml,.json,.txt" style="font-size:12px"></div>
+    </div>
+    <div class="hint">先在上方填好目标地址,点"自动获取接口"即可自动探测(OpenAPI 文档 + 爬取页面/JS/robots),结果填入下框,可手动修改后提交</div>
+    <textarea id="invText" rows="4" placeholder="也可直接粘贴:&#10;GET,/api/orders,protected&#10;GET,/health,public"></textarea>
+    <div class="hint" id="invMsg"></div>
+
+    <details>
+      <summary>高级选项(泄露标记 / 限速 / AI 配置)</summary>
+      <label>测试数据标记 leak_marker</label>
+      <input id="marker" type="text" placeholder="开测前写入账号的唯一标记串(强烈建议)">
+      <div class="hint">匿名响应中出现该标记即为泄露实锤</div>
+      <label>请求间隔 min_interval_ms</label>
+      <input id="interval" type="number" value="200">
+      <label>AI(留空则跳过研判)</label>
+      <input id="aiUrl" type="text" placeholder="ai_base_url(OpenAI 兼容)">
+      <input id="aiKey" type="text" placeholder="ai_api_key" style="margin-top:6px">
+      <input id="aiModel" type="text" placeholder="ai_model" style="margin-top:6px">
+    </details>
+
+    <button onclick="submitTask()">提交检测</button>
+    <div id="msg"></div>
+  </section>
+
+  <section>
+    <div class="card" id="listCard">
+      <h2>任务列表 <button class="small gray" style="float:right" onclick="refresh(true)">刷新</button></h2>
+      <div id="tasks"><div class="empty">暂无任务</div></div>
+    </div>
+
+    <div class="card" id="detail" style="margin-top:18px">
+      <h2 id="dTitle"></h2>
+      <div class="state" id="dState"></div>
+      <div id="dBody"></div>
+      <p>
+        <button class="small" onclick="openHtmlReport()">检测报告(网页版)</button>
+        <button class="small" onclick="loadReport()">报告 Markdown</button>
+        <button class="small gray" onclick="stopTask()">停止任务</button>
+        <button class="small gray" onclick="hideDetail()">关闭</button>
+      </p>
+      <pre id="report" style="display:none"></pre>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let token = localStorage.getItem("unauth_token") || "";
+if (token) $("token").value = token;
+let currentId = null, timer = null;
+
+function saveToken(){ token = $("token").value.trim(); localStorage.setItem("unauth_token", token); msg("令牌已保存","ok"); refresh(true); }
+function msg(t, cls){ const m = $("msg"); m.textContent = t; m.className = cls || "ok"; setTimeout(()=>{ if(m.textContent===t) m.className=""; }, 5000); }
+function headers(){ return {"Content-Type":"application/json","X-Service-Token":token}; }
+function fmtT(s){ return new Date(s*1000).toLocaleTimeString("zh-CN",{hour12:false}); }
+
+/* ---------- 清单上传 ---------- */
+$("invFile").addEventListener("change", e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => { $("invText").value = r.result; $("invMsg").textContent = `已读取 ${f.name}(${r.result.length} 字符),可先粘贴补充再提交`; };
+  r.readAsText(f, "utf-8");
+});
+
+async function uploadInventory(){
+  const content = $("invText").value.trim();
+  if (!content) return null;
+  const kind = $("invKind").value;
+  const r = await fetch("/api/inventory", {method:"POST", headers:headers(), body:JSON.stringify({content, kind})});
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.detail || "清单上传失败");
+  $("invMsg").textContent = `清单已上传:解析出 ${d.endpoints} 个接口,如 ${d.preview.slice(0,3).join(" / ")}`;
+  return d.path;
+}
+
+/* ---------- 自动发现接口 ---------- */
+async function autoDiscover(){
+  try{
+    const base = $("base_url").value.trim();
+    if (!base) throw new Error("请先填写目标地址 base_url");
+    if (!token) throw new Error("请先在右上角填写访问令牌");
+    const btn = $("discBtn"); btn.disabled = true; btn.textContent = "探测中…";
+    const r = await fetch("/api/discover", {method:"POST", headers:headers(),
+      body: JSON.stringify({base_url: base})});
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || "自动发现失败");
+    $("invKind").value = "csv";
+    $("invText").value = d.csv;
+    const pub = d.endpoints.filter(e=>e.expected_access==="public").length;
+    $("invMsg").textContent = `自动发现 ${d.endpoints.length} 个接口` +
+      (d.openapi_found ? "(来源:OpenAPI 文档" + (Object.keys(d.sources).length>1 ? " + 爬虫)" : ")")
+      : "(来源:页面/JS/robots 爬取)") +
+      `,其中 ${pub} 个自动判为 public;请检查后提交`;
+    msg("接口清单已自动生成,请核对后提交", "ok");
+  }catch(e){ msg(e.message, "err"); }
+  finally{ const b=$("discBtn"); b.disabled=false; b.textContent="自动获取接口"; }
+}
+
+/* ---------- 提交任务 ---------- */
+async function submitTask(){
+  try{
+    if (!token) throw new Error("请先在右上角填写访问令牌");
+    const invPath = await uploadInventory();
+    const auth = {};
+    $("auth").value.split("\n").forEach(l => {
+      const i = l.indexOf(":"); if (i > 0) auth[l.slice(0,i).trim()] = l.slice(i+1).trim();
+    });
+    const body = {
+      base_url: $("base_url").value.trim(),
+      auth_headers: auth,
+      min_interval_ms: Number($("interval").value) || 200,
+    };
+    if (invPath) body.inventory = invPath; else body.inventory_csv = $("invText").value.trim();
+    if ($("marker").value.trim()) body.leak_marker = $("marker").value.trim();
+    if ($("aiUrl").value.trim() && $("aiKey").value.trim() && $("aiModel").value.trim()){
+      body.ai_base_url = $("aiUrl").value.trim();
+      body.ai_api_key = $("aiKey").value.trim();
+      body.ai_model = $("aiModel").value.trim();
+    }
+    if (!body.base_url) throw new Error("请填写目标地址");
+    const r = await fetch("/api/scans", {method:"POST", headers:headers(), body:JSON.stringify(body)});
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || "提交失败");
+    msg(`任务已提交:${d.id}`, "ok");
+    refresh(true); showDetail(d.id);
+  }catch(e){ msg(e.message, "err"); }
+}
+
+/* ---------- 任务列表 ---------- */
+async function refresh(show){
+  try{
+    const r = await fetch("/api/scans", {headers:headers()});
+    if (r.status === 401){ $("tasks").innerHTML = `<div class="empty">令牌无效,请检查右上角访问令牌</div>`; return; }
+    const list = await r.json();
+    $("tasks").innerHTML = list.length ? list.map(j => `
+      <div class="task" onclick="showDetail('${j.id}')">
+        <span class="badge b-${j.status}">${j.status}</span>
+        <span class="id">${j.id} · ${fmtT(j.created)}</span>
+        <span>${(j.base_url||"").replace(/^https?:\/\//,"")}</span>
+        <span class="cnt">${j.status==="done" ? `接口 ${j.endpoints} · <b>确认漏洞 ${j.confirmed}</b>` : j.status==="error" ? (j.error||"错误").slice(0,40) : `接口 ${j.endpoints}`}</span>
+      </div>`).join("") : `<div class="empty">暂无任务</div>`;
+    if (currentId && list.find(j=>j.id===currentId && j.status!=="running" && j.status!=="queued")) renderDetail();
+  }catch(e){ /* 网络抖动忽略 */ }
+}
+
+/* ---------- 任务详情 ---------- */
+async function showDetail(id){
+  currentId = id; $("detail").style.display = "block"; $("report").style.display = "none";
+  await renderDetail(); $("detail").scrollIntoView({behavior:"smooth"});
+}
+function hideDetail(){ $("detail").style.display = "none"; currentId = null; }
+
+async function renderDetail(){
+  if (!currentId) return;
+  const r = await fetch(`/api/scans/${currentId}`, {headers:headers()});
+  const d = await r.json();
+  $("dTitle").textContent = `任务 ${d.id}`;
+  const s = d.summary || {};
+  const st = d.status;
+  $("dState").innerHTML = `状态:<b class="${st==="done"?"done":(st==="error"?"bad":"")}">${st}</b>`
+    + (d.error ? ` — ${d.error}` : "")
+    + (s.elapsed_s !== undefined ? ` · 耗时 ${s.elapsed_s}s · AI:${s.ai_mode||"-"}` : "");
+  if (!s.confirmed){
+    $("dBody").innerHTML = st === "done" ? `<div class="empty">未确认未授权访问漏洞</div>` : `<div class="empty">运行中…(自动刷新)</div>`;
+  } else {
+    $("dBody").innerHTML = `
+      <table><tr><th>确认的未授权访问(${s.confirmed.length})</th></tr>
+      ${s.confirmed.map(x=>`<tr><td><span class="mono">${x}</span></td></tr>`).join("")}</table>
+      ${s.refuted && s.refuted.length ? `<table><tr><th>复核否决(${s.refuted.length})</th></tr>${s.refuted.map(x=>`<tr><td><span class="mono">${x}</span></td></tr>`).join("")}</table>` : ""}
+      ${s.inconclusive && s.inconclusive.length ? `<table><tr><th>存疑待人工(${s.inconclusive.length})</th></tr>${s.inconclusive.map(x=>`<tr><td><span class="mono">${x}</span></td></tr>`).join("")}</table>` : ""}
+      ${s.sensitive_files && s.sensitive_files.length ? `<table><tr><th>敏感文件暴露(${s.sensitive_files.length})</th></tr>${s.sensitive_files.map(f=>`<tr><td><span class="mono">${f.path}</span> · ${f.size}B · ${f.reason}</td></tr>`).join("")}</table>` : ""}
+      <div class="hint">初筛候选 ${s.candidates ? s.candidates.length : 0} · 有防护 ${s.cleared} · 不可达 ${s.unreachable}</div>`;
+  }
+}
+
+async function openHtmlReport(){
+  /* 拉取 HTML 报告并以 blob 在新标签页打开(令牌不进 URL) */
+  const r = await fetch(`/api/scans/${currentId}/report_html`, {headers:headers()});
+  if (!r.ok){ msg("报告尚未生成", "err"); return; }
+  const blob = new Blob([await r.text()], {type:"text/html"});
+  window.open(URL.createObjectURL(blob), "_blank");
+}
+
+async function loadReport(){
+  const r = await fetch(`/api/scans/${currentId}/report`, {headers:headers()});
+  if (!r.ok){ msg("报告尚未生成", "err"); return; }
+  const t = await r.text();
+  const pre = $("report"); pre.textContent = t; pre.style.display = "block";
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([t], {type:"text/markdown"}));
+  a.download = `unauth_scan_${currentId}.md`; a.click();
+}
+
+async function stopTask(){
+  await fetch(`/api/scans/${currentId}/stop`, {method:"POST", headers:headers()});
+  msg("已发送停止指令", "ok"); refresh(true);
+}
+
+refresh(true);
+timer = setInterval(refresh, 3000);
+</script>
+</body>
+</html>

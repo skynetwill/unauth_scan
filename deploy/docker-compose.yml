@@ -1,0 +1,18 @@
+services:
+  unauth-scan:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      # 服务鉴权:留空则不启用;生产建议必填
+      SERVICE_TOKEN: ${SERVICE_TOKEN:-}
+      # 并发扫描任务上限
+      MAX_CONCURRENT: ${MAX_CONCURRENT:-2}
+    volumes:
+      - unauth_data:/data
+    restart: unless-stopped
+
+volumes:
+  unauth_data:

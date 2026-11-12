@@ -1,0 +1,6 @@
+FROM python:3.11-slim
+COPY demo_target /srv/demo_target
+WORKDIR /srv/demo_target
+ENV DEMO_HOST=0.0.0.0
+EXPOSE 18080
+CMD ["python", "app.py", "18080"]
