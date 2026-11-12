@@ -1,5 +1,8 @@
 # unauth_scan — Missing-Authentication Detection for Web APIs
 
+[![CI](https://github.com/skynetwill/unauth_scan/actions/workflows/ci.yml/badge.svg)](https://github.com/skynetwill/unauth_scan/actions/workflows/ci.yml)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+
 
 
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-red.svg)](LICENSE)

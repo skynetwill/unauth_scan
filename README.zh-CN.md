@@ -1,5 +1,8 @@
 # unauth_scan — 未授权接口访问黑盒检测系统
 
+[![CI](https://github.com/skynetwill/unauth_scan/actions/workflows/ci.yml/badge.svg)](https://github.com/skynetwill/unauth_scan/actions/workflows/ci.yml)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+
 检测"本应登录后才能使用的接口,在完全未登录时仍能读取敏感数据或执行受保护操作"(CWE-306)。
 三段流水线:**规则初筛 → AI 研判 → 独立复核**,最终结论只以可复现的请求证据为准。
 
