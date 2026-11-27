@@ -146,8 +146,8 @@ class Discoverer:
             crawl_hits = 0
             js_urls = []
             if html:
-                for href in re.findall(r'href=["\']([^"\']+)["\']', html) + \
-                              re.findall(r'action=["\']([^"\']+)["\']', html):
+                for href in re.findall(r'href=["\']([^"\']+)["\']', html):
+
                     p = _norm_path(base + "/", href)
                     if not p:
                         continue

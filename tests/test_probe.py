@@ -140,3 +140,11 @@ def test_method_negotiation_405(cfg, target):
     r = _run(main())
     assert r.method_used == "POST"
     assert r.authed.status == 200 and r.anon.status == 401
+
+
+def test_strip_query_credentials():
+    from app.probe import strip_query_credentials
+    u = "http://h/api/data?token=abc&page=2&api_key=k1&size=10"
+    assert strip_query_credentials(u) == "http://h/api/data?page=2&size=10"
+    assert strip_query_credentials("http://h/api/data") == "http://h/api/data"
+    assert strip_query_credentials("http://h/a?token=only") == "http://h/a"

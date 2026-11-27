@@ -187,3 +187,42 @@ def test_html_report_generated_and_served(tmp_path, monkeypatch):
             for key in ("未授权接口访问检测报告", "确认的未授权访问漏洞", "V1",
                         "复现命令", "curl", "复核否决", "GET /api/flaky"):
                 assert key in html, key
+
+
+def test_inventory_path_restricted(tmp_path, monkeypatch):
+    """F1:清单路径越界(任意文件读取)→ 422,而非 500。"""
+    import app.main as m
+    monkeypatch.setattr(m, "INV_DIR", tmp_path / "inv")
+    with TestClient(app) as client:
+        r = client.post("/api/scans", json={
+            "base_url": "http://127.0.0.1:1",
+            "inventory": "/etc/passwd"})
+        assert r.status_code == 422
+        assert "不在允许范围" in r.text
+        r2 = client.post("/api/scans", json={
+            "base_url": "http://127.0.0.1:1",
+            "inventory": "D:/secrets/env.txt"})
+        assert r2.status_code == 422
+
+
+def test_task_params_clamped():
+    """F2:客户端参数被服务端钳制(限速≥50ms,超时∈[3,60])。"""
+    from app.main import TaskBody, _clamp_task
+    tb = TaskBody(base_url="http://x", min_interval_ms=0, timeout_s=0.01)
+    _clamp_task(tb)
+    assert tb.min_interval_ms == 50 and tb.timeout_s == 3.0
+    tb2 = TaskBody(base_url="http://x", min_interval_ms=99999, timeout_s=999)
+    _clamp_task(tb2)
+    assert tb2.min_interval_ms == 2000 and tb2.timeout_s == 60.0
+
+
+def test_target_hosts_allowlist(monkeypatch):
+    """F5:设置 TARGET_HOSTS 后拒绝白名单外目标。"""
+    import app.main as m
+    monkeypatch.setattr(m, "TARGET_HOSTS_ENV", None) if hasattr(m, "TARGET_HOSTS_ENV") else None
+    monkeypatch.setenv("TARGET_HOSTS", "example.com")
+    with TestClient(app) as client:
+        r = client.post("/api/discover", json={"base_url": "http://evil.org/"})
+        assert r.status_code == 422
+        assert "白名单" in r.text
+    monkeypatch.delenv("TARGET_HOSTS")

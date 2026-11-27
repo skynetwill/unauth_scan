@@ -63,7 +63,8 @@ pre#report{background:#fafcfc;border:1px solid var(--line);border-radius:8px;pad
     <h2>新建检测任务</h2>
     <label>目标地址 base_url *</label>
     <input id="base_url" type="text" placeholder="http://10.x.x.x:8000">
-    <div class="hint">被测服务的根地址(须已获授权)。演示靶场填 http://127.0.0.1:18080</div>
+    <div class="hint">被测服务的根地址(须已获授权)。演示靶场填 http://127.0.0.1:18080
+      <a href="javascript:void(0)" onclick="demoPrefill()" style="color:#1B6B7A">［一键填入演示示例］</a></div>
 
     <label>登录凭证(带凭证请求使用,每行一条 Header)</label>
     <textarea id="auth" rows="2" placeholder="Cookie: session=xxx"></textarea>
@@ -127,6 +128,15 @@ function saveToken(){ token = $("token").value.trim(); localStorage.setItem("una
 function msg(t, cls){ const m = $("msg"); m.textContent = t; m.className = cls || "ok"; setTimeout(()=>{ if(m.textContent===t) m.className=""; }, 5000); }
 function headers(){ return {"Content-Type":"application/json","X-Service-Token":token}; }
 function fmtT(s){ return new Date(s*1000).toLocaleTimeString("zh-CN",{hour12:false}); }
+
+/* ---------- 演示示例一键预填 ---------- */
+function demoPrefill(){
+  $("base_url").value = "http://127.0.0.1:18080";
+  $("auth").value = "Cookie: session=valid";
+  $("marker").value = "UNAUTH-MARK-a3f9";
+  $("interval").value = 100;
+  msg("已填入演示靶场示例:接着点\"自动获取接口\"→ 提交检测", "ok");
+}
 
 /* ---------- 清单上传 ---------- */
 $("invFile").addEventListener("change", e => {

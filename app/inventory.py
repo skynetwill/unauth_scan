@@ -75,7 +75,10 @@ def endpoints_from_openapi(spec: Dict, default_access: str = PROTECTED,
             declared_open = sec == []
             in_public_list = any(path == pp or path.startswith(pp.rstrip("/") + "/") or path == pp.rstrip("/")
                                  for pp in public_paths)
-            access = PUBLIC if (declared_open and in_public_list) else default_access
+            infra_public = any(pp in path.lower() for pp in
+                               ("/health", "/ping", "/status", "/login", "/signin",
+                                "/signup", "/register", "/logout", "/robots.txt"))
+            access = PUBLIC if (declared_open and (in_public_list or infra_public)) else default_access
             body = None
             rb = op.get("requestBody")
             if rb:

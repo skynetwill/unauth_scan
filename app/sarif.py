@@ -24,7 +24,7 @@ SARIF_VERSION = "2.1.0"
 SARIF_SCHEMA = ("https://raw.githubusercontent.com/oasis-tcs/sarif-spec/"
                 "master/Schemata/sarif-schema-2.1.0.json")
 TOOL_NAME = "unauth_scan"
-TOOL_INFO_URI = "https://github.com/unauth-scan/unauth_scan"   # 占位,发布时改成真实仓库地址
+TOOL_INFO_URI = "https://github.com/skynetwill/unauth_scan"
 
 RULE_UA001 = "UA001"
 RULE_UA002 = "UA002"

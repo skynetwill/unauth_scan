@@ -128,7 +128,38 @@ def _check_auth(token: str = Security(_api_key_header)) -> None:
 _auth_deps = [Depends(_check_auth)]
 
 
+def _check_inventory_path(path: str):
+    """清单路径只允许 inventories 目录与项目 examples 目录(防任意文件读取/解析侧信道)。"""
+    from pathlib import Path as _P
+    allowed_roots = [_P(INV_DIR).resolve(),
+                     (_P(__file__).resolve().parent.parent / "examples").resolve()]
+    p = _P(path).resolve()
+    if not any(str(p).startswith(str(r)) for r in allowed_roots):
+        raise HTTPException(422, "inventory 路径不在允许范围(仅 inventories/ 与 examples/);请用 /api/inventory 上传或 inventory_csv 内联")
+
+
+def _check_target_host(base_url: str):
+    """目标治理:设置 TARGET_HOSTS(逗号分隔主机后缀)后,仅允许白名单内的目标。"""
+    import os as _os
+    from urllib.parse import urlparse as _up
+    allow = _os.environ.get("TARGET_HOSTS", "").strip()
+    if not allow:
+        return
+    host = (_up(base_url).hostname or "").lower()
+    if not any(host == a.strip() or host.endswith("." + a.strip()) for a in allow.split(",") if a.strip()):
+        raise HTTPException(422, f"目标主机不在 TARGET_HOSTS 白名单内")
+
+
+def _clamp_task(tb: TaskBody):
+    """服务端钳制客户端参数:限速下限 50ms,超时 [3,60]s,防滥用。"""
+    tb.min_interval_ms = max(50, min(2000, int(tb.min_interval_ms)))
+    tb.timeout_s = max(3.0, min(60.0, float(tb.timeout_s)))
+    return tb
+
+
 def _build_job(tb: TaskBody) -> ScanJob:
+    _check_target_host(tb.base_url)
+    tb = _clamp_task(tb)
     data = tb.model_dump()
     inv_path = data.pop("inventory", None)
     inv_csv = data.pop("inventory_csv", None)
@@ -138,6 +169,7 @@ def _build_job(tb: TaskBody) -> ScanJob:
     endpoints = []
     try:
         if inv_path:
+            _check_inventory_path(inv_path)      # 仅允许清单目录/示例目录,防任意文件读取
             endpoints = load_inventory(inv_path, public_paths=tb.public_paths)
         elif inv_csv:
             from .inventory import endpoints_from_csv
@@ -152,8 +184,14 @@ def _build_job(tb: TaskBody) -> ScanJob:
                                  "no_verify": no_verify}, out_dir=out_dir)
 
 
+_JOBS_CAP = 200
+
+
 async def _execute(job: ScanJob):
     _jobs[job.id] = job
+    if len(_jobs) > _JOBS_CAP:                    # 只保留最近 N 个任务,防内存无界增长
+        for old_id in sorted(_jobs, key=lambda k: _jobs[k].created)[:-_JOBS_CAP]:
+            _jobs.pop(old_id, None)
     job.status = "running"
     async with _slots:
         if job.stop.stopped:
@@ -193,8 +231,9 @@ class DiscoverBody(BaseModel):
 async def discover_endpoints(body: DiscoverBody):
     """接口自动发现:OpenAPI 文档探测 + 同站爬虫,返回可编辑的 CSV 清单。"""
     from .discover import discover as _discover
+    _check_target_host(body.base_url)
     try:
-        res = await _discover(body.base_url, min_interval_ms=body.min_interval_ms)
+        res = await _discover(body.base_url, min_interval_ms=max(50, body.min_interval_ms))
     except Exception as e:
         raise HTTPException(422, f"发现失败:{type(e).__name__}: {e}")
     if not res.endpoints:

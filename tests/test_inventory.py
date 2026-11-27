@@ -44,9 +44,13 @@ def test_openapi_access_strict():
     by_id = {e.id: e for e in eps}
     assert by_id["GET /api/v1/health"].expected_access == PUBLIC
     assert by_id["GET /api/v1/users?page=2"].expected_access == PROTECTED
-    # 不给 public_paths → 全部 protected
+    # 不给 public_paths:/health 属基础设施白名单,security:[] 时仍自动 public;
+    # 其余业务接口保持 protected(从严)
     eps2 = endpoints_from_openapi(SPEC)
-    assert all(e.expected_access == PROTECTED for e in eps2)
+    by2 = {e.id: e for e in eps2}
+    assert by2["GET /api/v1/health"].expected_access == PUBLIC
+    assert by2["GET /api/v1/users?page=2"].expected_access == PROTECTED
+    assert by2["POST /api/v1/users"].expected_access == PROTECTED
 
 
 def test_openapi_body():

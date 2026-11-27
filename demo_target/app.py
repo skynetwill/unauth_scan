@@ -50,6 +50,7 @@ class Handler(BaseHTTPRequestHandler):
                     "/api/leak": {"get": {}},
                     "/api/debug": {"get": {}},
                     "/api/profile": {"post": {}},
+                    "/api/flaky": {"get": {}},
                     "/api/admin/export": {"post": {}},
                 },
             }

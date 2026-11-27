@@ -17,6 +17,20 @@ def _strip_credentials(headers: Dict[str, str]) -> Dict[str, str]:
     return {k: v for k, v in headers.items() if k.lower() not in CREDENTIAL_HEADERS}
 
 
+_QUERY_CRED_KEYS = ("token", "access_token", "api_key", "apikey", "session_id",
+                    "sessionid", "signature", "sig", "auth", "secret")
+
+
+def strip_query_credentials(url: str) -> str:
+    """匿名请求前剥离查询串中的凭证型参数(保留其余参数)。"""
+    if "?" not in url:
+        return url
+    base, _, query = url.partition("?")
+    kept = [kv for kv in query.split("&")
+            if "=" in kv and kv.split("=", 1)[0].lower() not in _QUERY_CRED_KEYS]
+    return base + ("?" + "&".join(kept) if kept else "")
+
+
 def with_body_content_type(headers: Dict[str, str], body: Optional[str]) -> Dict[str, str]:
     """请求体类型自动识别:未显式指定 Content-Type 时,表单形按 form,JSON 形按 json。"""
     if body and not any(k.lower() == "content-type" for k in headers):
@@ -67,10 +81,13 @@ class ProbeSession:
         headers = with_body_content_type(headers, body)
         await self.switch.check()
         last_err = ""
-        for attempt in range(self.cfg.retries + 1):
+        for attempt in range(self.cfg.retries + 2):
             await self.limiter.wait()
             try:
                 r = await self._client.request(method, url, headers=headers, content=body)
+                if r.status_code == 429 and attempt < 2:      # 目标限流:退避后重试
+                    await asyncio.sleep(2.0)
+                    continue
                 ctype = r.headers.get("content-type", "")
                 return ResponseSnapshot(
                     status=r.status_code,
@@ -111,7 +128,7 @@ class ProbeSession:
             body=body,
         )
         anon = await self._once(
-            ep.method, url,
+            ep.method, strip_query_credentials(url),
             headers=_strip_credentials({**self.cfg.anon_headers, **ep.headers}),
             body=body,
         )
