@@ -133,6 +133,15 @@ def screen(cfg: ScanConfig, endpoints: List[Endpoint],
             out.unreachable.append({"endpoint": ep.id, "error": (anon.error if anon else "no snapshot") or pr.error})
             continue
 
+        # 破坏性方法(DELETE/PUT)匿名 2xx:任何成功都应视为严重信号(可能是 BFLA)
+        if anon.ok and ep.method in ("DELETE", "PUT", "PATCH"):
+            out.candidates.append(Candidate(
+                endpoint=ep, reasons=["anon_write_2xx"], similarity=1.0,
+                detail={"anon_status": anon.status, "method": ep.method,
+                        "probe_anon_status": anon.status,
+                        "probe_anon_body": (anon.body_excerpt or "")[:80]}))
+            continue
+
         # 匿名响应中出现预置泄露标记:最强线索
         if cfg.leak_marker and cfg.leak_marker in (anon.body_excerpt or ""):
             out.candidates.append(Candidate(

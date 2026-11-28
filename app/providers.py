@@ -59,6 +59,14 @@ class MockProvider(AIProvider):
             return AIVerdict(evidence["endpoint_id"], SUSPECT,
                              evidence="匿名 2xx 且响应与登录态高度相似",
                              confidence=0.7, next_step="独立复核比对全新会话响应", provider=self.name)
+        if "anon_write_2xx" in reasons:
+            return AIVerdict(evidence["endpoint_id"], SUSPECT,
+                             evidence="破坏性方法(DELETE/PUT)被匿名请求成功执行(2xx)",
+                             confidence=0.9, next_step="复核层消耗语义确认", provider=self.name)
+        if "anon_4xx_validation" in reasons:
+            return AIVerdict(evidence["endpoint_id"], SUSPECT,
+                             evidence="匿名请求已越过鉴权层、被业务参数校验拦截(400/415/422)",
+                             confidence=0.6, next_step="补齐参数后复核确认", provider=self.name)
         if "anon_2xx_no_authed_ref" in reasons:
             return AIVerdict(evidence["endpoint_id"], INSUFFICIENT,
                              evidence="匿名 2xx 但缺少登录态参照", confidence=0.3,

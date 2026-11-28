@@ -17,6 +17,8 @@ def _strip_credentials(headers: Dict[str, str]) -> Dict[str, str]:
     return {k: v for k, v in headers.items() if k.lower() not in CREDENTIAL_HEADERS}
 
 
+_WRITE_METHODS = ("DELETE", "PUT", "PATCH", "POST")
+
 _QUERY_CRED_KEYS = ("token", "access_token", "api_key", "apikey", "session_id",
                     "sessionid", "signature", "sig", "auth", "secret")
 
@@ -122,6 +124,20 @@ class ProbeSession:
 
     async def _pair(self, ep: Endpoint, url: str):
         body = ep.body if ep.method not in ("GET", "HEAD") else None
+        # 写方法匿名先行:DELETE/PUT 等有副作用,若带凭证先执行会改变资源状态,
+        # 导致后续匿名请求看到 404 而误判"有防护"(BFLA 漏检根因)
+        if ep.method in _WRITE_METHODS:
+            anon = await self._once(
+                ep.method, strip_query_credentials(url),
+                headers=_strip_credentials({**self.cfg.anon_headers, **ep.headers}),
+                body=body,
+            )
+            authed = await self._once(
+                ep.method, url,
+                headers={**self.cfg.auth_headers, **ep.headers},
+                body=body,
+            )
+            return authed, anon
         authed = await self._once(
             ep.method, url,
             headers={**self.cfg.auth_headers, **ep.headers},

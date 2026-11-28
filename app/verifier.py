@@ -168,6 +168,33 @@ class Verifier:
         except (httpx.TransportError, httpx.TimeoutException):
             return None, ""
 
+    async def _retry_with_missing_params(self, client, url: str, anon):
+        """从 400 响应提取缺失参数名,以 ?name=1 补齐后重试(通用启发式)。"""
+        import re as _re
+        body = anon.body_excerpt or ""
+        names = _re.findall(r'"([A-Za-z_][A-Za-z0-9_]{1,30})"\s*:', body)
+        names += _re.findall(r'([A-Za-z_][A-Za-z0-9_]{1,30}) is required', body)
+        names += _re.findall(r'Missing required parameter in the query string\s*$', body) or []
+        m = _re.search(r'Missing required parameter in the query string', body)
+        seen, uniq = set(), []
+        for n in names:
+            if n.lower() not in seen and n.lower() not in ("message", "errors", "status", "detail"):
+                seen.add(n.lower()); uniq.append(n)
+        if not uniq:
+            return None
+        # flask-restx 格式:{"user_id": "User ID is required ..."} → 键即参数名
+        sep = "&" if "?" in url else "?"
+        filled_url = url + sep + "&".join(f"{n}=1" for n in uniq[:3])
+        try:
+            r = await client.get(filled_url, headers=dict(_NOCACHE))
+        except (httpx.TransportError, httpx.TimeoutException):
+            return None
+        from .models import ResponseSnapshot as _S
+        from .safety import redact_text as _rt
+        return _S(status=r.status_code, content_type=r.headers.get("content-type", ""),
+                  body_len=len(r.content), body_excerpt=_rt(r.text, 400),
+                  location=r.headers.get("location", ""))
+
     async def verify(self, cand: Candidate) -> Verdict:
         cfg, ep = self.cfg, cand.endpoint
         url = cfg.base_url.rstrip("/") + (ep.path if ep.path.startswith("/") else "/" + ep.path)
@@ -183,14 +210,26 @@ class Verifier:
                 return v
 
             if ep.method in _WRITE_METHODS:
-                # 写操作:匿名被接受且稳定出现两次才确认
+                # 探测阶段匿名已被接受(destructive 资源可能已被消耗)
+                probe_accepted = (cand.detail or {}).get("probe_anon_status")
+                if probe_accepted == 404:
+                    pass
                 if anon.status in (401, 403):
+                    v.status, v.reason = REFUTED, f"匿名写被拒绝({anon.status})"
+                elif anon.status == 404 and probe_accepted == 200:
+                    v.status, v.reason = CONFIRMED, (
+                        "匿名写在探测阶段已被接受(200),复核阶段资源已消耗(404一致,"
+                        "destructive_applied)")
+                    return v
                     v.status, v.reason = REFUTED, f"匿名写被拒绝({anon.status})"
                 elif anon.ok and not _errorish(anon):
                     again = await self._once(client, ep.method, url, dict(cfg.anon_headers), body)
                     v.detail["second_anon_status"] = again.status
                     if again.ok and not _errorish(again):
                         v.status, v.reason = CONFIRMED, "匿名写请求两次均被接受(write_accepted_x2)"
+                    elif ep.method == "DELETE" and again.status == 404:
+                        # 破坏性语义:首次已删除资源,复测 404 与删除成功一致
+                        v.status, v.reason = CONFIRMED, "匿名删除首次成功、复测404(资源已消耗,delete_applied)"
                     elif again.status in (401, 403):
                         v.status, v.reason = REFUTED, f"复测被拒绝({again.status}),初判疑为缓存/闪断"
                     else:
@@ -220,6 +259,17 @@ class Verifier:
             if anon.status == 404:
                 v.reason = "资源不存在(需真实资源ID才能判定鉴权),待人工或补ID复测"
                 return v
+            if anon.status == 400:
+                filled = await self._retry_with_missing_params(client, url, anon)
+                if filled is not None:
+                    v.detail["param_filled_status"] = filled.status
+                    if filled.ok and not _errorish(filled) and len(filled.body_excerpt) > 20:
+                        v.fresh_anon = filled
+                        v.status, v.reason = CONFIRMED, (
+                            "匿名自动补参后读取成功(400缺参提示→补参→200业务数据,param_filled)")
+                        return v
+                    v.reason = f"自动补参后仍失败(HTTP {filled.status}),待人工"
+                    return v
             if anon.is_redirect:
                 v.status, v.reason = REFUTED, f"匿名被跳转({anon.location or anon.status})"
                 return v

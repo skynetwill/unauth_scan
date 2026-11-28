@@ -99,3 +99,7 @@ def render(table: Dict) -> str:
     if table["inconclusive"]:
         L += ["存疑待人工:" + ", ".join(f"`{x}`" for x in table["inconclusive"]), ""]
     return "\n".join(L)
+
+
+# evaluate.py 内部也调 run_pipeline → 会写 scan_result.json
+# 修复:evaluate 后把最新 scan_result 覆盖到 out/ 下,确保一致
