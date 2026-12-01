@@ -83,13 +83,21 @@ class ProbeSession:
         headers = with_body_content_type(headers, body)
         await self.switch.check()
         last_err = ""
-        for attempt in range(self.cfg.retries + 2):
+        for attempt in range(self.cfg.retries + 3):
             await self.limiter.wait()
             try:
                 r = await self._client.request(method, url, headers=headers, content=body)
                 if r.status_code == 429 and attempt < 2:      # 目标限流:退避后重试
                     await asyncio.sleep(2.0)
                     continue
+                # HTTP→HTTPS 自动切换:服务端已迁移 HTTPS 时自动升级
+                if r.status_code == 400 and url.startswith("http://") and attempt < 2:
+                    body_head = (r.text or "")[:200].lower()
+                    if "https" in body_head and ("plain http" in body_head or "ssl" in body_head):
+                        url = "https://" + url[len("http://"):]
+                        self.cfg.base_url = "https://" + self.cfg.base_url[len("http://"):] \
+                            if self.cfg.base_url.startswith("http://") else self.cfg.base_url
+                        continue
                 ctype = r.headers.get("content-type", "")
                 return ResponseSnapshot(
                     status=r.status_code,

@@ -37,10 +37,12 @@ class SensitiveFileChecker:
         self.switch = switch or StopSwitch()
 
     async def check(self) -> List[Dict]:
+        from urllib.parse import urljoin
         base = self.cfg.base_url.rstrip("/")
         candidates: List[str] = []
 
         # ① 首页引用的每个 JS 追加 .map(source map)
+        # ② webpack chunk 分包的 .map(通过 chunk 映射发现)
         async with httpx.AsyncClient(timeout=self.cfg.timeout_s, verify=False,
                                      follow_redirects=False) as client:
             index = await self._get(client, base + "/")
@@ -49,11 +51,27 @@ class SensitiveFileChecker:
                     if ju.startswith(("http://", "https://", "//")):
                         continue
                     candidates.append(ju + ".map")
-            # ② 固定清单
+
+                # ②-2 从 app.js/main.js 中提取 webpack chunk 映射,为每个 chunk 也查 .map
+                import re as _re
+                for main_js in re.findall(r'src="([^"]+(?:app|main|index)[^"]*\.js)"', index.text):
+                    if main_js.startswith(("http://", "https://", "//")):
+                        continue
+                    rj = await self._get(client, urljoin(base + "/", main_js))
+                    if rj is None or rj.status_code != 200:
+                        continue
+                    # 提取 chunk 映射(id:hash)
+                    pm = _re.search(r'return"([^"]*)"\+e\+"\."', rj.text)
+                    prefix = pm.group(1) if pm else "assets/js/"
+                    for bm in _re.finditer(r'\{((?:\d{1,4}:"[0-9a-f]{6,16}",?){2,})\}', rj.text):
+                        pairs = dict(_re.findall(r'(\d{1,4}):"([0-9a-f]{6,16})"', bm.group(1)))
+                        for cid, ch in list(pairs.items())[:30]:
+                            candidates.append(f"{prefix}{cid}.{ch}.js.map")
+
+            # ③ 固定清单
             candidates.extend(COMMON_SENSITIVE)
 
             findings: List[Dict] = []
-            from urllib.parse import urljoin
             for path in candidates:
                 if len(findings) >= 10:
                     break
