@@ -168,6 +168,57 @@ class Verifier:
         except (httpx.TransportError, httpx.TimeoutException):
             return None, ""
 
+    async def _retry_with_body_fields(self, client, url: str, method: str, anon) -> Optional[object]:
+        """从 422 响应提取必填字段名,构造合法 JSON body 重试(请求体感知)。"""
+        import re as _re
+        body = anon.body_excerpt or ""
+        fields = []
+
+        # 格式1: {"required": ["field1", "field2"]}
+        m = _re.search(r'"required"\s*:\s*\[([^\]]+)\]', body)
+        if m:
+            fields = _re.findall(r'"([^"]+)"', m.group(1))
+
+        # 格式2: FastAPI {"detail":[{"loc":["body","field"],...}]}
+        if not fields:
+            for lm in _re.finditer(r'"loc"\s*:\s*\[\s*"body"\s*,\s*"([^"]+)"', body):
+                fields.append(lm.group(1))
+
+        # 格式3: 纯文本 "field X is required" / "X is required"
+        if not fields:
+            for fm in _re.finditer(r'"(\w+)"\s+is\s+required', body):
+                fields.append(fm.group(1))
+
+        if not fields:
+            return None
+
+        # 构造合法 body(每个字段填一个类型合理的占位值)
+        import json as _json
+        placeholder = {}
+        for f in fields[:6]:
+            fl = f.lower()
+            if any(k in fl for k in ("id", "num", "count", "qty", "quantity")):
+                placeholder[f] = 1
+            elif any(k in fl for k in ("email", "mail")):
+                placeholder[f] = "probe@test.com"
+            elif any(k in fl for k in ("url", "link")):
+                placeholder[f] = "http://127.0.0.1/probe"
+            elif fl == "password":
+                placeholder[f] = "Probe123!"
+            else:
+                placeholder[f] = "probe"
+
+        try:
+            r = await client.request(method, url, json=placeholder,
+                                     headers={"Content-Type": "application/json"})
+        except (httpx.TransportError, httpx.TimeoutException):
+            return None
+        from .models import ResponseSnapshot as _S
+        from .safety import redact_text as _rt
+        return _S(status=r.status_code, content_type=r.headers.get("content-type", ""),
+                  body_len=len(r.content), body_excerpt=_rt(r.text, 400),
+                  location=r.headers.get("location", ""))
+
     async def _retry_with_missing_params(self, client, url: str, anon):
         """从 400 响应提取缺失参数名,以 ?name=1 补齐后重试(通用启发式)。"""
         import re as _re
@@ -236,6 +287,15 @@ class Verifier:
                         v.reason = f"复测结果不稳定({again.status})"
                 else:
                     # 内容类型协商:空/JSON 探针得 4xx 时,尝试上传类接口的常见真实形态
+                    # 请求体感知:422 缺参时提取必填字段名,补参重试
+                    if anon.status == 422:
+                        body_filled = await self._retry_with_body_fields(client, url, ep.method, anon)
+                        if body_filled is not None:
+                            v.detail["body_filled_status"] = body_filled.status
+                            if body_filled.ok and not _errorish(body_filled):
+                                v.status, v.reason = CONFIRMED, (
+                                    f"匿名补参后写操作被接受(422缺参→补参→{body_filled.status},body_filled)")
+                                return v
                     negotiated, nbody, nids, why = await self._negotiate_write(client, ep, url)
                     if nbody:
                         v.detail["negotiated_body"] = nbody[:400]

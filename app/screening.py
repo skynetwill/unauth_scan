@@ -170,7 +170,11 @@ def screen(cfg: ScanConfig, endpoints: List[Endpoint],
         if not anon.ok:
             body = (anon.body_excerpt or "").lower()
             valish = any(k in body for k in _VALIDATION_HINTS)
-            authish = any(k in body for k in _APP_AUTH_DENIED) or '"error"' in body[:80]
+            # 422 专属于校验错误,不因 '"error"' 字样误判为有防护
+            if anon.status == 422:
+                authish = any(k in body for k in _APP_AUTH_DENIED)
+            else:
+                authish = any(k in body for k in _APP_AUTH_DENIED) or '"error"' in body[:80]
             if anon.status in (400, 415, 422) and valish and not authish:
                 # 疑似越过鉴权门、倒在格式/参数校验 → 候选,交复核做内容类型协商
                 out.candidates.append(Candidate(

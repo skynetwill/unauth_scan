@@ -69,8 +69,12 @@ async def run_pipeline(cfg: ScanConfig, endpoints: List[Endpoint], out_dir: Path
                 uniq_secrets.append((field, val))
         if uniq_secrets:
             # 找受保护接口(带凭证有数据/匿名被拒的)
+            # 注意:匹配 anon_401 和 anon_500(威海 epxing 等系统用 500+error.nologin 代替 401)
             protected = [ep for ep in endpoints
-                         if any(c["endpoint"] == ep.id and "anon_401" in c.get("reason", "")
+                         if any(c["endpoint"] == ep.id and
+                                ("anon_401" in c.get("reason", "") or
+                                 "anon_500" in c.get("reason", "") or
+                                 "app_auth_denied" in c.get("reason", ""))
                                 for c in sr.cleared)]
             if protected:
                 claims = forge_jwt_claims("unauth_scan_probe")
@@ -79,24 +83,27 @@ async def run_pipeline(cfg: ScanConfig, endpoints: List[Endpoint], out_dir: Path
                     if not forged:
                         continue
                     ok_count = 0
+                    tested = []
                     async with _httpx.AsyncClient(verify=False, timeout=8) as client:
-                        for ep in protected[:3]:
+                        for ep in protected[:8]:
                             url = cfg.base_url.rstrip("/") + ep.path
                             await limiter.wait()
                             try:
                                 r = await client.get(url, headers={"Authorization": "Bearer " + forged})
+                                tested.append((ep.id, r.status_code))
                                 if r.status_code == 200 and len(r.text) > 50:
                                     ok_count += 1
                             except Exception:
-                                pass
-                    if ok_count >= 2:
+                                tested.append((ep.id, 0))
+                    if ok_count >= 1:
                         chain_findings.append({
                             "secret_field": field,
                             "secret_value": secret[:8] + "…" + secret[-4:] if len(secret) > 12 else secret,
                             "algorithm": "HS256",
                             "forged_user": "unauth_scan_probe",
-                            "protected_endpoints_tested": len(protected[:3]),
+                            "protected_endpoints_tested": len(tested),
                             "ok_count": ok_count,
+                            "tested_detail": [(eid[:40], code) for eid, code in tested],
                             "severity": "critical",
                             "description": f"泄露的 {field} 可用于伪造 JWT 并访问 {ok_count} 个受保护接口",
                         })
