@@ -28,14 +28,29 @@ async def run_pipeline(cfg: ScanConfig, endpoints: List[Endpoint], out_dir: Path
 
     async with ProbeSession(cfg, limiter=limiter, switch=stop) as s:
         results = await s.run(endpoints)
-    sr = screen(cfg, endpoints, results)
+
+    # 首页壳指纹:识别"前端服务器对任意路径回 index.html"的 SPA 路由兜底(盲扫假漏洞来源)
+    index_fp = ""
+    try:
+        import httpx as _hx
+        async with _hx.AsyncClient(timeout=cfg.timeout_s, verify=False,
+                                   follow_redirects=True) as _c:
+            _r = await _c.get(cfg.base_url.rstrip("/") + "/")
+            if _r.status_code == 200 and "html" in (_r.headers.get("content-type", "") or "").lower():
+                from .safety import redact_text as _rt
+                index_fp = _rt(_r.text or "", 2000)
+    except Exception:
+        index_fp = ""
+
+    sr = screen(cfg, endpoints, results, index_fp=index_fp)
 
     ai_verdicts = {} if no_ai else analyze(cfg, sr.candidates, results)
     ai_mode = "跳过" if no_ai else provider_label(cfg)
 
     verdicts = []
     if not no_verify:
-        verdicts = await Verifier(cfg, limiter=limiter, switch=stop).verify_all(sr.candidates)
+        verdicts = await Verifier(cfg, limiter=limiter, switch=stop,
+                                  index_fp=index_fp).verify_all(sr.candidates)
         # 存疑项复测:回收真实资源ID后重试(把"资源不存在"变成结论)
         from .idresolve import IdResolver
         verdicts = await IdResolver(cfg, limiter=limiter, switch=stop).retest(verdicts, results)

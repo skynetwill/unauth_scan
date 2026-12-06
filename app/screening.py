@@ -96,6 +96,30 @@ def _looks_like_app_auth_denied(snap: ResponseSnapshot) -> bool:
     return any(k in body for k in _APP_AUTH_DENIED)
 
 
+# 假 200 报错文案:极短响应体含"不存在"类字样 → 不是业务数据
+_FAKE200_NOTFOUND = ("不存在", "not found", "无此", "地址错误", "page not", "no such")
+
+
+def _looks_like_spa_fallback(snap: ResponseSnapshot, index_fp: str) -> bool:
+    """SPA 首页壳兜底:前端服务器对任意路径都回 index.html(HTTP 200)。"""
+    if not index_fp or not snap.ok or "html" not in (snap.content_type or "").lower():
+        return False
+    a = (snap.body_excerpt or "").strip()
+    b = index_fp.strip()
+    n = min(len(a), len(b))
+    if n < 100:
+        return False
+    return text_similarity(a[:n], b[:n]) >= 0.9
+
+
+def _looks_like_fake200_notfound(snap: ResponseSnapshot) -> bool:
+    """假 200:HTTP 200 但响应体是极短的'地址不存在'报错文案。"""
+    if not snap.ok:
+        return False
+    body = (snap.body_excerpt or "").strip()
+    return 0 < len(body) < 120 and any(k in body.lower() for k in _FAKE200_NOTFOUND)
+
+
 def _looks_like_login_page(snap: ResponseSnapshot, cfg: ScanConfig) -> bool:
     if "html" not in (snap.content_type or "").lower():
         return False
@@ -114,7 +138,7 @@ class ScreeningResult:
 
 
 def screen(cfg: ScanConfig, endpoints: List[Endpoint],
-           results: List[ProbeResult]) -> ScreeningResult:
+           results: List[ProbeResult], index_fp: str = "") -> ScreeningResult:
     by_id = {e.id: e for e in endpoints}
     out = ScreeningResult()
 
@@ -188,6 +212,14 @@ def screen(cfg: ScanConfig, endpoints: List[Endpoint],
             continue
         if _looks_like_app_auth_denied(anon):
             out.cleared.append({"endpoint": ep.id, "reason": "app_auth_denied(HTTP200但业务层拒绝)"})
+            continue
+        # SPA 首页壳兜底:匿名 200 但内容就是前端首页(前端路由 fallback)→ 非业务数据
+        if _looks_like_spa_fallback(anon, index_fp):
+            out.cleared.append({"endpoint": ep.id, "reason": "spa_fallback(首页壳)"})
+            continue
+        # 假 200:极短"地址不存在"类报错文案 → 非业务数据
+        if _looks_like_fake200_notfound(anon):
+            out.cleared.append({"endpoint": ep.id, "reason": "fake200_notfound"})
             continue
 
         # 匿名 2xx 且拿到了业务内容:与登录态响应比对

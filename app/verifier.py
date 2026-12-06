@@ -17,7 +17,8 @@ import httpx
 from .config import ScanConfig
 from .models import Candidate, Endpoint, ResponseSnapshot
 from .safety import RateLimiter, StopSwitch, redact_text
-from .screening import SIM_THRESHOLD, _looks_like_login_page, similarity
+from .screening import (SIM_THRESHOLD, _looks_like_fake200_notfound,
+                        _looks_like_login_page, _looks_like_spa_fallback, similarity)
 
 CONFIRMED, REFUTED, INCONCLUSIVE = "confirmed", "refuted", "inconclusive"
 _WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
@@ -62,10 +63,11 @@ class Verifier:
     """终审器:与初筛完全独立的新连接、新会话。"""
 
     def __init__(self, cfg: ScanConfig, limiter: Optional[RateLimiter] = None,
-                 switch: Optional[StopSwitch] = None):
+                 switch: Optional[StopSwitch] = None, index_fp: str = ""):
         self.cfg = cfg
         self.limiter = limiter or RateLimiter(cfg.min_interval_ms)
         self.switch = switch or StopSwitch()
+        self.index_fp = index_fp      # 目标首页壳指纹(用于识别 SPA 路由兜底)
 
     async def _once(self, client: httpx.AsyncClient, method: str, url: str,
                     headers: Dict[str, str], body: Optional[str]) -> ResponseSnapshot:
@@ -336,6 +338,13 @@ class Verifier:
             if not anon.ok or _looks_like_login_page(anon, cfg):
                 v.status = REFUTED
                 v.reason = "登录页" if anon.ok else f"匿名读取返回 {anon.status}"
+                return v
+            # SPA 首页壳兜底 / 假200报错页:匿名 200 但不是业务数据 → 否决
+            if _looks_like_spa_fallback(anon, self.index_fp):
+                v.status, v.reason = REFUTED, "匿名响应为 SPA 首页兜底壳(spa_fallback)"
+                return v
+            if _looks_like_fake200_notfound(anon):
+                v.status, v.reason = REFUTED, "匿名响应为假200报错文案(fake200_notfound)"
                 return v
 
             authed = await self._once(

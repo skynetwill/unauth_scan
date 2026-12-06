@@ -82,6 +82,11 @@ class SensitiveFileChecker:
                 head = r.text[:64].lstrip().lower()
                 if head.startswith(_HTML_HEAD):
                     continue          # SPA 兜底页,不是文件
+                # 假200:极短"地址不存在"报错文案(云食堂模式)不是文件
+                body = (r.text or "").strip()
+                if 0 < len(body) < 120 and any(
+                        k in body.lower() for k in ("不存在", "not found", "无此", "no such")):
+                    continue
                 if r.headers.get("content-type", "").startswith("text/html") \
                         and not path.endswith((".map", ".env", ".yml")):
                     continue
