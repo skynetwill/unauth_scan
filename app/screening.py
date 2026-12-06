@@ -83,9 +83,11 @@ def similarity(authed_body: str, anon_body: str) -> float:
 # 参数/文件校验类报错特征:出现这些词且无鉴权词,说明请求已越过鉴权门到达业务校验
 _VALIDATION_HINTS = ("请选择", "请上传", "不能为空", "参数错误", "参数不", "字段", "required",
                      "missing", "invalid", "文件", "上传", "上传文件", "not a valid")
-_APP_AUTH_DENIED = ("token无效", "token失效", "token过期", "未登录", "请登录", "登录失效",
-                    "重新登录", "认证失败", "未授权", "无权限", "not logged", "unauthorized",
-                    "invalid token", "please login", "access denied", "身份过期")
+_APP_AUTH_DENIED = ("token无效", "token失效", "token过期", "token缺失", "无效token",
+                    "未登录", "请登录", "登录失效", "重新登录", "认证失败", "未授权",
+                    "无权限", "not logged", "unauthorized", "invalid token",
+                    "missing token", "token required", "please login",
+                    "access denied", "身份过期")
 
 
 def _looks_like_app_auth_denied(snap: ResponseSnapshot) -> bool:
